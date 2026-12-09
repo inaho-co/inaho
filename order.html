@@ -56,6 +56,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP"
 .product-item.out-of-stock .qbtn.oos-plus{pointer-events:auto;opacity:1;color:#e53935;border-color:#e53935;}
 .product-item.out-of-stock .qdsp{pointer-events:none;color:#ccc;}
 .oos-badge{display:inline-block;padding:1px 6px;border-radius:4px;font-size:10px;margin-right:4px;font-weight:500;background:#FFEBEE;color:#c62828;}
+.restored-badge{display:inline-block;padding:1px 6px;border-radius:4px;font-size:10px;margin-left:4px;font-weight:500;background:#E8F5E9;color:#2e7d32;}
 .qbtn{width:34px;height:34px;border:1px solid #d0d0d0;border-radius:8px;background:#f8f8f8;font-size:18px;cursor:pointer;display:flex;align-items:center;justify-content:center;}
 .qbtn:active{background:#e0e0e0;}
 .qdsp{width:34px;text-align:center;font-size:15px;font-weight:500;color:#bbb;cursor:pointer;}
@@ -116,7 +117,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP"
 </style>
 </head>
 <body>
-<div class="header"><h1>稲穂 発注入力</h1><span class="ver">ver 6.6</span></div>
+<div class="header"><h1>稲穂 発注入力</h1><span class="ver">ver 6.7</span></div>
 
 <div class="meta-section">
   <div class="row2">
@@ -401,6 +402,7 @@ let storeIdx = 0;
 let filter = '全て';
 let modalCode = null;
 let OUT_OF_STOCK = new Map(); // code → {date, by}
+let RESTORED = new Map(); // code → {date, by}（在庫なし→在庫ありに戻した直近の記録）
 let oosLoaded = false;  // 在庫なし情報の読み込み完了フラグ
 let oosFailed = false;  // 在庫なし情報の取得失敗フラグ
 
@@ -418,6 +420,14 @@ async function loadOosFromServer() {
         if(typeof x === 'string') return [x, {date:'', by:''}];
         return [x.code, {date:x.date||'', by:x.by||''}];
       }));
+      // 復活記録（取得失敗しても在庫なし表示には影響させない）
+      try{
+        const rr = await fetch(SERVER+'/oos_restored');
+        if(rr.ok){
+          const ritems = await rr.json();
+          if(Array.isArray(ritems)) RESTORED = new Map(ritems.filter(function(x){return x && x.code;}).map(function(x){return [x.code, {date:x.date||'', by:x.by||''}];}));
+        }
+      }catch(e2){}
       oosLoaded = true;
       renderList();
       afterOosReady();
@@ -530,9 +540,12 @@ function renderList() {
     }
 
     // 通常
+    const rinfo = RESTORED.get(p.code);
+    const rParts = rinfo ? [rinfo.date, rinfo.by].filter(Boolean) : [];
+    const restoredBadge = rParts.length ? '<span class="restored-badge">在庫あり（'+rParts.join('・')+'に復活）</span>' : '';
     return '<div class="product-item">'
       +'<div class="product-info">'
-      +'<div class="product-name"><span class="kubun-badge '+(kc[p.kubun]||'ke')+'">'+p.kubun+'</span>'+p.name+'</div>'
+      +'<div class="product-name"><span class="kubun-badge '+(kc[p.kubun]||'ke')+'">'+p.kubun+'</span>'+p.name+restoredBadge+'</div>'
       +'<div class="product-meta">'+p.code+' / '+p.hiban+'</div>'
       +'</div>'
       +'<div class="qty-ctrl">'
@@ -606,22 +619,39 @@ async function postOos() {
   return false;
 }
 
+async function postRestored() {
+  const items=[...RESTORED].map(function(e){return {code:e[0], date:e[1].date, by:e[1].by};});
+  for(let i=0; i<3; i++){
+    try{
+      const res = await fetch(SERVER+'/oos_restored',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:items})});
+      if(res.ok) return true;
+    }catch(e){}
+    if(i<2) await new Promise(function(r){setTimeout(r,5000);});
+  }
+  return false;
+}
+
 async function addOos(code) {
   const today=new Date().toLocaleDateString('ja-JP',{month:'2-digit',day:'2-digit'}).replace('/','/');
   OUT_OF_STOCK.set(code, {date:today, by:currentAuthor||''});
+  const hadRestored = RESTORED.delete(code);
   ['inaho','sankyo'].forEach(function(s){[0,1,2].forEach(function(i){delete qty[s][i][code];});});
   saveQtyToStorage();
   renderList(); updateSummary(); refreshHasData(); renderConfirm();
   showToast('保存中...');
   const ok = await postOos();
+  if(ok && hadRestored) await postRestored();
   showToast(ok ? '在庫なしに設定しました' : '保存失敗（再読み込みしてください）');
 }
 
 async function removeOos(code) {
   OUT_OF_STOCK.delete(code);
+  const today=new Date().toLocaleDateString('ja-JP',{month:'2-digit',day:'2-digit'});
+  RESTORED.set(code, {date:today, by:currentAuthor||''});
   renderList(); updateSummary(); refreshHasData(); renderConfirm();
   showToast('保存中...');
   const ok = await postOos();
+  if(ok) await postRestored();
   showToast(ok ? '在庫ありに戻しました' : '保存失敗（再読み込みしてください）');
 }
 

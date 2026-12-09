@@ -66,7 +66,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP"
 </style>
 </head>
 <body>
-<div class="header"><h1>稲穂 発注管理画面</h1><span class="ver">ver 1.11</span></div>
+<div class="header"><h1>稲穂 発注管理画面</h1><span class="ver">ver 1.12</span></div>
 
 <div class="tab-bar">
   <button class="tab-btn active" id="tab-btn-active" onclick="switchTab('active')">保存データ</button>
@@ -115,6 +115,7 @@ let allOrders = [];
 let currentTab = 'active';
 let productsData = null;
 let oosMap = {};
+let restoredMap = {}; // code → {date, by}（在庫なし→在庫ありに戻した直近の記録）
 let prodKubun = '';
 let lastProdFiltered = [];
 
@@ -152,9 +153,10 @@ function setKubun(btn){
 async function loadProducts(){
   document.getElementById('list').innerHTML = '<div class="loading">読み込み中...</div>';
   try{
-    const [pr, or] = await Promise.all([
+    const [pr, or, rr] = await Promise.all([
       fetch('発注書_商品マスタ.json'),
-      fetch(SERVER+'/out_of_stock')
+      fetch(SERVER+'/out_of_stock'),
+      fetch(SERVER+'/oos_restored').catch(function(){ return null; })
     ]);
     if(!pr.ok) throw new Error('products '+pr.status);
     productsData = await pr.json();
@@ -166,6 +168,15 @@ async function loadProducts(){
         const by = Array.isArray(e) ? '' : (e.by || '');
         if(code) oosMap[String(code)] = {date:date, by:by};
       });
+    }
+    restoredMap = {};
+    if(rr && rr.ok){
+      try{
+        const ritems = await rr.json();
+        if(Array.isArray(ritems)) ritems.forEach(function(e){
+          if(e && e.code) restoredMap[String(e.code)] = {date:e.date||'', by:e.by||''};
+        });
+      }catch(e2){}
     }
     renderProducts();
   }catch(e){
@@ -202,7 +213,7 @@ function renderProducts(){
   const head = '<tr><th>仕入先</th><th>区分</th><th>コード</th><th>品名</th><th>品番</th><th>在庫</th><th>操作</th></tr>';
   const body = filtered.map(function(r){
     const isOos = r.code in oosMap;
-    const stock = isOos ? '在庫なし'+oosInfoStr(oosMap[r.code]) : '在庫あり';
+    const stock = stockStr(r.code);
     const btn = isOos
       ? '<button class="stock-btn to-instock" data-code="'+escapeHtml(r.code)+'" data-name="'+escapeHtml(r.name)+'" data-dir="restore">在庫を復活</button>'
       : '<button class="stock-btn to-oos" data-code="'+escapeHtml(r.code)+'" data-name="'+escapeHtml(r.name)+'" data-dir="oos">在庫なしにする</button>';
@@ -264,6 +275,13 @@ document.getElementById('list').addEventListener('click', function(e){
   toggleOos(btn.dataset.code, btn.dataset.name, btn.dataset.dir==='oos');
 });
 
+function stockStr(code){
+  if(code in oosMap) return '在庫なし'+oosInfoStr(oosMap[code]);
+  const r = restoredMap[code];
+  const parts = r ? [r.date, r.by].filter(Boolean) : [];
+  return parts.length ? '在庫あり（'+parts.join('・')+'に復活）' : '在庫あり';
+}
+
 function oosInfoStr(info){
   if(!info) return '';
   const parts = [info.date, info.by].filter(Boolean);
@@ -276,11 +294,14 @@ async function toggleOos(code, name, toOos){
     : '「'+name+'」の在庫を復活させますか？';
   if(!confirm(msg)) return;
   const prev = oosMap[code];
+  const prevRestored = restoredMap[code];
+  const today = new Date().toLocaleDateString('ja-JP',{month:'2-digit',day:'2-digit'});
   if(toOos){
-    const today = new Date().toLocaleDateString('ja-JP',{month:'2-digit',day:'2-digit'});
     oosMap[code] = {date:today, by:'管理者'};
+    delete restoredMap[code];
   } else {
     delete oosMap[code];
+    restoredMap[code] = {date:today, by:'管理者'};
   }
   renderProducts();
   try{
@@ -290,9 +311,16 @@ async function toggleOos(code, name, toOos){
   }catch(e){
     if(toOos) delete oosMap[code];
     else oosMap[code] = prev;
+    if(prevRestored) restoredMap[code] = prevRestored; else delete restoredMap[code];
     renderProducts();
     alert('更新に失敗しました。しばらくしてから再度お試しください');
+    return;
   }
+  // 復活記録の保存（失敗しても在庫の更新自体は成功扱い）
+  try{
+    const ritems = Object.keys(restoredMap).map(function(c){ return {code:c, date:restoredMap[c].date, by:restoredMap[c].by}; });
+    await fetch(SERVER+'/oos_restored', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({items:ritems})});
+  }catch(e){}
 }
 
 function printProducts(){
@@ -306,8 +334,7 @@ function printProducts(){
     +' ／ 在庫なしのみ: '+(oosOnly?'✓':'—')
     +' ／ '+lastProdFiltered.length+'件 ／ 出力日: '+dstr;
   const rows = lastProdFiltered.map(function(r){
-    const isOos = r.code in oosMap;
-    const stock = isOos ? '在庫なし'+oosInfoStr(oosMap[r.code]) : '在庫あり';
+    const stock = stockStr(r.code);
     return '<tr><td>'+escapeHtml(r.sup)+'</td><td>'+escapeHtml(r.kubun)+'</td>'
       + '<td>'+escapeHtml(r.code)+'</td><td>'+escapeHtml(r.name)+'</td>'
       + '<td>'+escapeHtml(r.hiban)+'</td><td>'+escapeHtml(stock)+'</td></tr>';
