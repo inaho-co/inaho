@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ヘルダイバーズ2 装備選択ツール</title>
-<script src="helldivers_data.js?v=1.16.6"></script>
+<script src="helldivers_data.js?v=1.17.0"></script>
 <style>
   :root {
     --bg: #11151a; --panel: #1b2128; --panel2: #232b34; --border: #333c47;
@@ -27,6 +27,17 @@
   .chip.target .qtyval { font-size:13px; font-weight:bold; min-width:1.5em; text-align:center; display:inline-block; }
   .chip.target button.removebtn { background:var(--danger); color:#fff; }
   .chip button { background:var(--accent); color:#1b1400; border:none; border-radius:6px; padding:5px 9px; font-size:12px; font-weight:bold; }
+  .slotgrp { font-size:11px; color:var(--sub); margin:12px 0 6px; letter-spacing:.04em; }
+  .slotgrp:first-child { margin-top:0; }
+  .slotrow { display:grid; grid-template-columns:92px minmax(0,1fr) 56px 34px; gap:6px; align-items:center; background:var(--panel2); border:1px solid var(--border); border-radius:8px; padding:6px 8px; margin-bottom:6px; }
+  .slotrow.filled { border-color:var(--accent); }
+  .slotrow .lbl { font-size:11px; color:var(--sub); }
+  .slotrow .val { font-size:13px; font-weight:bold; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .slotrow .val.empty { color:var(--sub); font-weight:normal; }
+  .slotrow button { border:none; border-radius:6px; padding:6px 0; font-size:12px; font-weight:bold; width:100%; }
+  .slotrow .chgbtn { background:var(--accent); color:#1b1400; }
+  .slotrow .clrbtn { background:var(--panel); color:var(--danger); border:1px solid var(--danger); }
+  .slotrow .clrbtn.ph { visibility:hidden; }
   .tabbar { display:flex; gap:6px; overflow-x:auto; padding-bottom:6px; -webkit-overflow-scrolling:touch; }
   .tab { flex: 0 0 auto; background:var(--panel2); border:1px solid var(--border); color:var(--text); border-radius:999px; padding:7px 13px; font-size:12px; white-space:nowrap; }
   .tab.active { background:var(--accent); color:#1b1400; border-color:var(--accent); font-weight:bold; }
@@ -96,7 +107,7 @@
   <div class="section" id="slotsSection">
     <div class="picker-head">
       <h2 style="margin:0;">現在のロードアウト</h2>
-      <button class="btn danger" onclick="clearLoadout()">クリア</button>
+      <button class="btn danger" onclick="clearLoadout()">全クリア</button>
     </div>
     <div class="chips" id="slotChips"></div>
     <div class="savebar" style="margin-top:10px;">
@@ -164,7 +175,7 @@
 </div>
 
 <script>
-const VERSION = "v1.16.6";
+const VERSION = "v1.17.0";
 document.getElementById('verTag').textContent = VERSION;
 const STRAT_SLOTS = 4;
 let loadout = { primary: null, secondary: null, grenade: null, armor: null, stratagems: [null,null,null,null], booster: null };
@@ -187,25 +198,56 @@ function slotLabel(key) {
 function renderSlotChips() {
   const el = document.getElementById('slotChips');
   el.innerHTML = '';
+  const addGroup = title => {
+    const g = document.createElement('div');
+    g.className = 'slotgrp';
+    g.textContent = title;
+    el.appendChild(g);
+  };
+  addGroup('武器・装備');
   ['primary','secondary','grenade','armor'].forEach(key => {
-    el.appendChild(makeChip(slotLabel(key), loadout[key] ? loadout[key].name : '未選択', () => openPicker(key)));
+    el.appendChild(makeChip(slotLabel(key), loadout[key] ? loadout[key].name : '未選択',
+      () => openPicker(key), () => clearSlot(key)));
   });
+  addGroup('ストラタジェム');
   for (let i=0;i<STRAT_SLOTS;i++) {
     const item = loadout.stratagems[i];
-    el.appendChild(makeChip('スト'+(i+1), item ? item.name : '未選択', () => openPicker('stratagem', i)));
+    el.appendChild(makeChip('スト'+(i+1), item ? item.name : '未選択',
+      () => openPicker('stratagem', i), () => clearSlot('stratagem', i)));
   }
-  el.appendChild(makeChip(slotLabel('booster'), loadout.booster ? loadout.booster.name : '未選択', () => openPicker('booster')));
+  addGroup('ブースター');
+  el.appendChild(makeChip(slotLabel('booster'), loadout.booster ? loadout.booster.name : '未選択',
+    () => openPicker('booster'), () => clearSlot('booster')));
 }
 
-function makeChip(label, value, onClick) {
+function makeChip(label, value, onChange, onClear) {
+  const empty = value === '未選択';
   const d = document.createElement('div');
-  d.className = 'chip' + (value !== '未選択' ? ' filled' : '');
-  d.innerHTML = `<span class="lbl">${label}</span><span class="val">${value}</span>`;
-  const btn = document.createElement('button');
-  btn.textContent = value === '未選択' ? '選択' : '変更';
-  btn.onclick = onClick;
-  d.appendChild(btn);
+  d.className = 'slotrow' + (empty ? '' : ' filled');
+  const lbl = document.createElement('span');
+  lbl.className = 'lbl';
+  lbl.textContent = label;
+  const val = document.createElement('span');
+  val.className = 'val' + (empty ? ' empty' : '');
+  val.textContent = value;
+  const chg = document.createElement('button');
+  chg.className = 'chgbtn';
+  chg.textContent = empty ? '選択' : '変更';
+  chg.onclick = onChange;
+  const clr = document.createElement('button');
+  clr.className = 'clrbtn' + (empty ? ' ph' : '');
+  clr.textContent = '×';
+  clr.setAttribute('aria-label', label + 'をクリア');
+  clr.onclick = onClear;
+  d.append(lbl, val, chg, clr);
   return d;
+}
+
+function clearSlot(slotType, stratIndex) {
+  if (slotType === 'stratagem') loadout.stratagems[stratIndex] = null;
+  else loadout[slotType] = null;
+  renderSlotChips();
+  renderEnemyBody();
 }
 
 function listFor(slotType) {
