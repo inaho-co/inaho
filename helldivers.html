@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ヘルダイバーズ2 装備選択ツール</title>
-<script src="helldivers_data.js?v=1.17.0"></script>
+<script src="helldivers_data.js?v=1.17.1"></script>
 <style>
   :root {
     --bg: #11151a; --panel: #1b2128; --panel2: #232b34; --border: #333c47;
@@ -27,6 +27,7 @@
   .chip.target .qtyval { font-size:13px; font-weight:bold; min-width:1.5em; text-align:center; display:inline-block; }
   .chip.target button.removebtn { background:var(--danger); color:#fff; }
   .chip button { background:var(--accent); color:#1b1400; border:none; border-radius:6px; padding:5px 9px; font-size:12px; font-weight:bold; }
+  #slotChips { display:block; }
   .slotgrp { font-size:11px; color:var(--sub); margin:12px 0 6px; letter-spacing:.04em; }
   .slotgrp:first-child { margin-top:0; }
   .slotrow { display:grid; grid-template-columns:92px minmax(0,1fr) 56px 34px; gap:6px; align-items:center; background:var(--panel2); border:1px solid var(--border); border-radius:8px; padding:6px 8px; margin-bottom:6px; }
@@ -175,7 +176,7 @@
 </div>
 
 <script>
-const VERSION = "v1.17.0";
+const VERSION = "v1.17.1";
 document.getElementById('verTag').textContent = VERSION;
 const STRAT_SLOTS = 4;
 let loadout = { primary: null, secondary: null, grenade: null, armor: null, stratagems: [null,null,null,null], booster: null };
@@ -314,9 +315,9 @@ function fieldChips(item) {
   const parts = [];
   if (item.damage !== undefined) parts.push('ダメージ ' + item.damage);
   if (item.mag !== undefined) parts.push('装弾数 ' + item.mag);
-  if (item.initMag !== undefined) parts.push('マガジン携行' + item.initMag + '/最大' + item.maxMag);
-  else if (item.maxMag !== undefined) parts.push('最大携行 ' + item.maxMag);
-  if (item.carry !== undefined) parts.push('携行' + item.carry + '/最大' + item.maxCarry);
+  if (item.initMag !== undefined) parts.push('マガジン 出撃時' + item.initMag + '／上限' + item.maxMag);
+  else if (item.maxMag !== undefined) parts.push('マガジン上限 ' + item.maxMag);
+  if (item.carry !== undefined) parts.push('出撃時' + item.carry + '個／上限' + item.maxCarry + '個');
   if (item.resupply !== undefined) parts.push('補充数 ' + item.resupply);
   if (item.recoil !== undefined) parts.push('反動 ' + item.recoil);
   if (item.rpm !== undefined) parts.push('連射 ' + item.rpm);
