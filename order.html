@@ -64,10 +64,14 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP"
 .summary{position:sticky;bottom:0;background:#fff;border-top:1px solid #e0e0e0;padding:8px 14px;box-shadow:0 -2px 8px rgba(0,0,0,0.06);}
 .sum-row{display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;}
 .sum-store-name{font-size:15px;font-weight:600;color:#1a1a1a;}
-.sum-vals{display:flex;gap:8px;flex-wrap:wrap;}
-.sum-item{font-size:14px;color:#666;}
-.sum-item b{color:#1a1a1a;}
-.sum-item .money{color:#1565C0;font-weight:600;}
+.sum-sup-name{font-size:12px;font-weight:600;color:#fff;background:#1a1a1a;border-radius:6px;padding:2px 10px;}
+.sum-table{width:100%;border-collapse:collapse;font-size:14px;color:#666;}
+.sum-table td{padding:1px 0;}
+.sum-table td.num{text-align:right;width:28%;}
+.sum-table td.money{text-align:right;width:32%;color:#1565C0;font-weight:600;}
+.sum-table b{color:#1a1a1a;}
+.sum-total td{border-top:1px solid #d0d0d0;padding-top:3px;font-size:15px;font-weight:600;color:#1a1a1a;}
+.sum-items{font-size:12px;font-weight:400;color:#888;margin-left:4px;}
 .sum-all-row{display:flex;flex-direction:column;gap:2px;padding-top:4px;border-top:1px solid #efefef;margin-top:2px;}
 .sum-all-item{font-size:13px;color:#888;}
 .sum-all-item b{color:#555;}
@@ -117,7 +121,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP"
 </style>
 </head>
 <body>
-<div class="header"><h1>稲穂 発注入力</h1><span class="ver">ver 6.7</span></div>
+<div class="header"><h1>稲穂 発注入力</h1><span class="ver">ver 6.8</span></div>
 
 <div class="meta-section">
   <div class="row2">
@@ -198,7 +202,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP"
 </div>
 
 <!-- フローティングボタン -->
-<div style="position:fixed;bottom:90px;right:16px;z-index:150;display:flex;flex-direction:column;gap:8px;">
+<div id="float-btns" style="position:fixed;bottom:90px;right:16px;z-index:150;display:flex;flex-direction:column;gap:8px;">
   <button onclick="window.scrollTo({top:0,behavior:'smooth'})" style="width:40px;height:40px;border-radius:50%;background:#555;color:#fff;border:none;font-size:16px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,0.25);display:flex;align-items:center;justify-content:center;">↑</button>
   <button onclick="window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'})" style="width:40px;height:40px;border-radius:50%;background:#555;color:#fff;border:none;font-size:16px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,0.25);display:flex;align-items:center;justify-content:center;">↓</button>
 </div>
@@ -207,13 +211,14 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP"
 <div class="summary">
   <div class="sum-row">
     <div class="sum-store-name" id="sum-store-name">店舗1</div>
-    <div class="sum-vals">
-      <div class="sum-item"><b id="s-items">0</b>品目</div>
-      <div class="sum-item"><b id="s-qty">0</b>個</div>
-      <div class="sum-item">1000均:<span class="money" id="s-1000">¥0</span></div>
-      <div class="sum-item">600均:<span class="money" id="s-600">¥0</span></div>
-    </div>
+    <div class="sum-sup-name" id="sum-sup-name">稲穂</div>
   </div>
+  <table class="sum-table">
+    <tr><td>1000均</td><td class="num"><b id="s-q1000">0</b>個</td><td class="money" id="s-1000">¥0</td></tr>
+    <tr><td>600均</td><td class="num"><b id="s-q600">0</b>個</td><td class="money" id="s-600">¥0</td></tr>
+    <tr id="sum-row-edlp" style="display:none;"><td>EDLP</td><td class="num"><b id="s-qedlp">0</b>個</td><td class="money">―</td></tr>
+    <tr class="sum-total"><td>合計 <span class="sum-items"><b id="s-items">0</b>品目</span></td><td class="num"><b id="s-qty">0</b>個</td><td class="money" id="s-total">¥0</td></tr>
+  </table>
   <div class="sum-all-row" id="sum-all-row"></div>
 </div>
 
@@ -710,16 +715,18 @@ function doClear(){
 function updateSummary(){
   // 現在の取引先・店舗の上段サマリー（品目・個数・金額）
   const products=PRODUCTS[supplier]||[];
-  let items=0,totalQty=0,amt1000=0,amt600=0;
+  let items=0,totalQty=0,qty1000=0,qty600=0,qtyEdlp=0;
   const curQty=qty[supplier][storeIdx];
   for(const code in curQty){
     const q=curQty[code];
     const p=products.find(function(x){return x.code===code;});
     if(!p) continue;
     items++; totalQty+=q;
-    if(p.kubun==='1000均') amt1000+=q*700;
-    else if(p.kubun==='600均') amt600+=q*390;
+    if(p.kubun==='1000均') qty1000+=q;
+    else if(p.kubun==='600均') qty600+=q;
+    else if(p.kubun==='EDLP') qtyEdlp+=q;
   }
+  const amt1000=qty1000*PRICES['1000均'], amt600=qty600*PRICES['600均'];
   const storeName=document.getElementById('store-'+storeIdx).value.trim()||('店舗'+(storeIdx+1));
   const delivery=document.getElementById('delivery-'+storeIdx).value;
   document.getElementById('sum-store-name').textContent=storeName+(delivery?'　'+delivery:'');
@@ -727,6 +734,12 @@ function updateSummary(){
   document.getElementById('s-qty').textContent=totalQty;
   document.getElementById('s-1000').textContent='¥'+amt1000.toLocaleString();
   document.getElementById('s-600').textContent='¥'+amt600.toLocaleString();
+  document.getElementById('s-q1000').textContent=qty1000;
+  document.getElementById('s-q600').textContent=qty600;
+  document.getElementById('s-qedlp').textContent=qtyEdlp;
+  document.getElementById('sum-row-edlp').style.display=qtyEdlp?'':'none';
+  document.getElementById('s-total').textContent='¥'+(amt1000+amt600).toLocaleString();
+  document.getElementById('sum-sup-name').textContent=supplier==='inaho'?'稲穂':'三共';
 
   // 下段：店舗ごとの稲穂・三共合計
   const storeRows=[];
@@ -758,6 +771,9 @@ function updateSummary(){
     const cnt=Object.keys(qty[sup][storeIdx]).length;
     document.getElementById('sup-cnt-'+sup).textContent=cnt+'品目';
   });
+
+  // ↑↓ボタンが合計欄に重ならないように位置を合わせる
+  document.getElementById('float-btns').style.bottom=(document.querySelector('.summary').offsetHeight+12)+'px';
 }
 
 function toggleConfirm(){
